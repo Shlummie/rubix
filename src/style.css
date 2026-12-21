@@ -252,12 +252,16 @@ button.quiet {
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
 }
 
+.actions button {
+  grid-column: span 2;
+}
+
 .actions .primary {
-  grid-column: 1 / -1;
+  grid-column: span 3;
   height: 48px;
   font-size: 17px;
 }

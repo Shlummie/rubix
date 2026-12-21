@@ -3,11 +3,17 @@ import { invert, pack, scramble, unpack, type PackedMove } from "./moves.ts";
 import type { LayerRange, Spin } from "./renderer.ts";
 
 const QUARTER = Math.PI / 2;
+/** Milliseconds of turning allowed per frame, so huge cubes stay responsive. */
+const FRAME_BUDGET = 8;
+/** Beyond this many turns a save keeps the stickers instead of the history. */
+const MOST_SAVED_MOVES = 50_000;
 
 export type ClockState = "off" | "ready" | "running" | "solved";
 
-/** Everything needed to rebuild a cube: replaying `moves[0..cursor]` from solved. */
+/** Everything needed to rebuild a cube: replaying `moves[0..cursor]` from `start`. */
 export interface Save {
+  /** Packed stickers the history begins from; solved when absent. */
+  start?: string;
   moves: PackedMove[];
   cursor: number;
   scrambled: number;
@@ -16,9 +22,9 @@ export interface Save {
 }
 
 interface Playback {
-  kind: "turn" | "moves" | "scramble" | "undo" | "redo" | "rewind";
+  kind: "turn" | "moves" | "scramble" | "solve" | "undo" | "redo" | "rewind";
   /** Moves to append; undo, redo and rewind walk the history instead. */
-  list: PackedMove[];
+  list: ArrayLike<PackedMove>;
   total: number;
   done: number;
   /** Milliseconds per move and time spent in the current one. */
@@ -46,7 +52,10 @@ export class Game {
   clock: ClockState = "off";
   /** Skips turn animation when set. */
   instant = false;
+  /** Progress of the latest computer solve, until the cube is turned some other way. */
+  autoSolve: { done: number; total: number } | null = null;
 
+  private start: string | undefined;
   private elapsed = 0;
   private startedAt = 0;
   private playback: Playback | null = null;
@@ -59,6 +68,8 @@ export class Game {
   ) {
     this.cube = new Cube(n);
     if (!save) return;
+    this.start = save.start;
+    if (save.start) this.cube.load(unpackStickers(save.start, n));
     this.moves = save.moves;
     this.cursor = save.cursor;
     this.scrambled = save.scrambled;
@@ -76,6 +87,10 @@ export class Game {
     return this.playback?.kind === "rewind";
   }
 
+  get solving(): boolean {
+    return this.playback?.kind === "solve";
+  }
+
   get time(): number {
     return this.elapsed + (this.clock === "running" ? performance.now() - this.startedAt : 0);
   }
@@ -86,8 +101,12 @@ export class Game {
 
   save(): Save {
     this.settle();
-    const { moves, cursor, scrambled, clock } = this;
-    return { moves, cursor, scrambled, clock, elapsed: this.time };
+    const { start, moves, cursor, scrambled, clock } = this;
+    if (moves.length > MOST_SAVED_MOVES) {
+      const now = packStickers(this.cube);
+      return { start: now, moves: [], cursor: 0, scrambled: 0, clock, elapsed: this.time };
+    }
+    return { start, moves, cursor, scrambled, clock, elapsed: this.time };
   }
 
   turn(move: PackedMove): void {
@@ -103,12 +122,20 @@ export class Game {
     const list = scramble(this.cube.n);
     // Start from solved so the history is exactly the scramble plus the solve.
     this.cube.reset();
+    this.start = undefined;
     this.moves = [];
     this.cursor = 0;
     this.clock = "off";
     this.elapsed = 0;
     this.scrambled = list.length;
     this.play("scramble", list, list.length, Math.min(90, 2400 / list.length));
+  }
+
+  /** Plays a computed solution. This gives up any timed solve. */
+  solve(moves: ArrayLike<PackedMove>): void {
+    this.play("solve", moves, moves.length, Math.min(250, 15_000 / moves.length));
+    this.autoSolve = { done: 0, total: moves.length };
+    this.stopClock("off");
   }
 
   undo(): void {
@@ -121,7 +148,7 @@ export class Game {
     if (this.cursor < this.moves.length) this.play("redo", [], 1, 170);
   }
 
-  /** Plays the history backwards to solved, or pauses if already doing so. */
+  /** Plays the history backwards to its start, or pauses if already doing so. */
   rewind(): void {
     const pause = this.rewinding;
     this.settle();
@@ -147,12 +174,14 @@ export class Game {
     };
   }
 
-  /** Finishes whatever is moving at once. A rewind stops after its current turn. */
+  /** Finishes whatever is moving at once. Rewinds and solves stop after their current turn. */
   settle(): void {
     if (this.settling) this.finishDrag();
     const { playback } = this;
     if (!playback) return;
-    if (playback.kind === "rewind") playback.total = Math.min(playback.total, playback.done + 1);
+    if (playback.kind === "rewind" || playback.kind === "solve") {
+      playback.total = Math.min(playback.total, playback.done + 1);
+    }
     while (playback.done < playback.total) this.commit(playback);
     this.finish(playback);
   }
@@ -174,9 +203,12 @@ export class Game {
     if (!playback) return;
 
     playback.elapsed += dt;
+    const deadline = performance.now() + FRAME_BUDGET;
     while (playback.elapsed >= playback.duration && playback.done < playback.total) {
       this.commit(playback);
       playback.elapsed -= playback.duration;
+      if ((playback.done & 15) === 0 && performance.now() > deadline) playback.elapsed = 0;
+      if (playback.elapsed === 0) break;
     }
     if (playback.done === playback.total) {
       this.finish(playback);
@@ -187,7 +219,9 @@ export class Game {
     this.spin = { axis, lo, hi, angle: (turns === 3 ? -1 : turns) * QUARTER * progress };
   }
 
-  private play(kind: Playback["kind"], list: PackedMove[], total: number, duration: number): void {
+  private play(
+    kind: Playback["kind"], list: ArrayLike<PackedMove>, total: number, duration: number,
+  ): void {
     this.settle();
     this.playback = {
       kind, list, total, done: 0, duration: this.instant ? 0 : duration, elapsed: 0,
@@ -206,6 +240,8 @@ export class Game {
     this.cube.turn(unpack(move));
     playback.done++;
     if (this.clock === "solved") this.clock = "off";
+    if (kind === "solve") this.autoSolve!.done = playback.done;
+    else this.autoSolve = null;
     if (kind === "undo" || kind === "rewind") {
       this.cursor--;
       // Backing into the scramble abandons the solve.
@@ -214,7 +250,7 @@ export class Game {
       this.cursor++;
     } else {
       this.append(move);
-      if (kind !== "scramble") this.startClock();
+      if (kind !== "scramble" && kind !== "solve") this.startClock();
     }
   }
 
@@ -222,7 +258,8 @@ export class Game {
     this.playback = null;
     this.spin = null;
     if (kind === "scramble") this.clock = "ready";
-    else this.checkSolved();
+    else if (kind !== "solve") this.checkSolved();
+    else if (this.autoSolve!.done === this.autoSolve!.total) this.onSolved();
   }
 
   private finishDrag(): void {
@@ -234,6 +271,7 @@ export class Game {
     const move = { axis, lo, hi, turns: turns as 1 | 2 | 3 };
     this.cube.turn(move);
     if (this.clock === "solved") this.clock = "off";
+    this.autoSolve = null;
     this.append(pack(move));
     this.startClock();
     this.checkSolved();
@@ -261,6 +299,44 @@ export class Game {
     this.stopClock("solved");
     this.onSolved();
   }
+}
+
+/** Three stickers to a byte, as base64. A solved cube is just its six face colours. */
+function packStickers(cube: Cube): string {
+  const area = cube.n * cube.n;
+  if (cube.isSolved()) {
+    return Array.from({ length: 6 }, (_, face) => cube.cells[face * area]).join("");
+  }
+  const stickers = cube.snapshot();
+  const chunk = new Uint8Array(24_576);
+  let text = "";
+  for (let i = 0; i < stickers.length; ) {
+    let k = 0;
+    for (; k < chunk.length && i < stickers.length; k++, i += 3) {
+      chunk[k] = stickers[i] * 36 + stickers[i + 1] * 6 + stickers[i + 2];
+    }
+    text += btoa(String.fromCharCode(...chunk.subarray(0, k)));
+  }
+  return text;
+}
+
+function unpackStickers(text: string, n: number): Uint8Array {
+  const area = n * n;
+  const stickers = new Uint8Array(6 * area);
+  if (text.length === 6) {
+    for (let face = 0; face < 6; face++) {
+      stickers.fill(Number(text[face]), face * area, (face + 1) * area);
+    }
+    return stickers;
+  }
+  const bytes = atob(text);
+  for (let i = 0; i < bytes.length; i++) {
+    const three = bytes.charCodeAt(i);
+    stickers[i * 3] = Math.floor(three / 36);
+    stickers[i * 3 + 1] = Math.floor(three / 6) % 6;
+    stickers[i * 3 + 2] = three % 6;
+  }
+  return stickers;
 }
 
 function easeOut(t: number): number {

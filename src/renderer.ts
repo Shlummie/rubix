@@ -38,7 +38,9 @@ uniform vec2 uSpin;
 uniform mat3 uRotation;
 uniform vec4 uProjection;
 uniform float uDistance;
+uniform int uFaceTurns[6];
 out vec2 vUv;
+out vec2 vStored;
 out vec3 vCell;
 out vec3 vEye;
 flat out int vFace;
@@ -75,6 +77,12 @@ void main() {
   vFace = face;
   vCut = (negative ? cell[a] > 0.0 : cell[a] < uN) ? 1 : 0;
   vUv = vec2(cell[b], cell[c]);
+  // Undo the face's quarter turns to find where its stickers are stored.
+  int turns = uFaceTurns[face];
+  vStored = turns == 0 ? vUv
+    : turns == 1 ? vec2(vUv.y, uN - vUv.x)
+    : turns == 2 ? uN - vUv
+    : vec2(uN - vUv.y, vUv.x);
   vCell = cell;
   vTangentU = uRotation * spin(u);
   vTangentV = uRotation * spin(v);
@@ -98,6 +106,7 @@ uniform float uDistance;
 uniform ivec3 uLit;
 uniform float uShine;
 in vec2 vUv;
+in vec2 vStored;
 in vec3 vCell;
 in vec3 vEye;
 flat in int vFace;
@@ -133,10 +142,10 @@ void main() {
 
     // Anisotropic filtering makes some drivers blend magnified texels, so hold the
     // sample at the texel centre except within a pixel of the seam between two.
-    vec2 seam = floor(vUv + 0.5);
-    vec2 texel = seam + clamp((vUv - seam) / max(footprint, 1e-5), -0.5, 0.5);
+    vec2 seam = floor(vStored + 0.5);
+    vec2 texel = seam + clamp((vStored - seam) / max(footprint, 1e-5), -0.5, 0.5);
     vec3 paint = textureGrad(
-      uStickers, vec3(texel / uN, float(vFace)), dFdx(vUv) / uN, dFdy(vUv) / uN).rgb;
+      uStickers, vec3(texel / uN, float(vFace)), dFdx(vStored) / uN, dFdy(vStored) / uN).rgb;
 
     sticker = mix(inside, 0.86, far);
     albedo = mix(PLASTIC, paint, sticker);
@@ -165,6 +174,7 @@ void main() {
 
 const UNIFORMS = [
   "uN", "uMin", "uMax", "uAxis", "uSpin", "uRotation", "uProjection", "uDistance", "uLit", "uShine",
+  "uFaceTurns",
 ] as const;
 type Uniforms = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 
@@ -240,6 +250,7 @@ export class Renderer {
     );
     gl.uniform3i(u.uLit, lit ? lit.axis : -1, lit?.lo ?? 0, lit?.hi ?? 0);
     gl.uniform1f(u.uShine, shine);
+    gl.uniform1iv(u.uFaceTurns, cube.faceTurns);
 
     if (!spin) {
       this.box(0, 0, n, 0);

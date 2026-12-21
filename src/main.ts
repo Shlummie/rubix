@@ -2,7 +2,9 @@ import { MAX_SIZE, MIN_SIZE, type Axis, type Turns } from "./cube.ts";
 import { Game, type Save } from "./game.ts";
 import { faceMove, formatMove, pack, parseMoves } from "./moves.ts";
 import { Renderer, type LayerRange } from "./renderer.ts";
+import type { SolveReply, SolveRequest } from "./solver.worker.ts";
 import { View, type Hit } from "./view.ts";
+import { workerSource } from "./worker-source.ts" with { type: "macro" };
 
 const FACES = ["U", "D", "L", "R", "F", "B"];
 const SIZE_STOPS = [
@@ -24,6 +26,7 @@ const fromInput = el<HTMLInputElement>("from");
 const toInput = el<HTMLInputElement>("to");
 const movesInput = el<HTMLInputElement>("moves");
 const movesError = el("moves-error");
+const solveButton = el<HTMLButtonElement>("solve");
 const undoButton = el<HTMLButtonElement>("undo");
 const redoButton = el<HTMLButtonElement>("redo");
 const rewindButton = el<HTMLButtonElement>("rewind");
@@ -104,9 +107,60 @@ function loadSave(n: number): Save | null {
   }
 }
 
+/* Solver: runs in a worker so a million-turn solution doesn't freeze the page. */
+
+let solver: Worker | null = null;
+let solveId = 0;
+let thinking = false;
+/** One-off message shown until the next action. */
+let notice = "";
+
+function cancelSolve(): void {
+  thinking = false;
+  notice = "";
+}
+
+function requestSolve(): void {
+  if (thinking || game.solving) {
+    act(() => game.settle());
+    return;
+  }
+  act(() => game.settle());
+  const { cube } = game;
+  if (cube.isSolved()) {
+    notice = "This cube is already solved.";
+    updateStatus();
+    return;
+  }
+  if (!solver) {
+    const source = new Blob([workerSource()], { type: "text/javascript" });
+    solver = new Worker(URL.createObjectURL(source));
+    solver.onmessage = ({ data }: MessageEvent<SolveReply>) => {
+      // Turning the cube or changing size makes an answer in flight out of date.
+      if (thinking && data.id === solveId) act(() => game.solve(data.moves));
+    };
+    solver.onerror = (e) => {
+      console.error(e.message);
+      solver?.terminate();
+      solver = null;
+      cancelSolve();
+      notice = "The solver failed on this cube. Rewind still works.";
+      updateControls();
+      updateStatus();
+    };
+  }
+  thinking = true;
+  const stickers = cube.snapshot();
+  const request: SolveRequest = { id: ++solveId, n: cube.n, stickers };
+  solver.postMessage(request, [stickers.buffer]);
+  updateControls();
+  updateStatus();
+}
+
 /* Size */
 
 function openSize(n: number): void {
+  cancelSolve();
   game = new Game(n, loadSave(n), () => {
     if (!reducedMotion.matches) shineStart = performance.now();
   });
@@ -151,6 +205,7 @@ function updateControls(): void {
   redoButton.disabled = cursor === moves.length;
   rewindButton.disabled = cursor === 0;
   rewindButton.textContent = game.rewinding ? "Pause" : "Rewind";
+  solveButton.textContent = thinking ? "Cancel" : game.solving ? "Pause" : "Solve";
   copyButton.hidden = cursor === 0;
   const shown = moves.slice(Math.max(0, cursor - HISTORY_SHOWN), cursor);
   const hidden = cursor - shown.length;
@@ -163,11 +218,21 @@ function updateControls(): void {
 let clockTimer = 0;
 
 function updateStatus(): void {
-  const { clock, time, scrambled } = game;
+  const { clock, time, scrambled, autoSolve } = game;
   const turns = countOf(game.turnsSinceScramble, "turn");
-  timeText.hidden = clock === "off" || (clock === "ready" && time === 0);
+  timeText.hidden = thinking || clock === "off" || (clock === "ready" && time === 0);
   timeText.textContent = formatTime(time);
-  const text = {
+  let computer = "";
+  if (thinking) {
+    computer = "Working out a solution…";
+  } else if (autoSolve) {
+    const total = countOf(autoSolve.total, "turn");
+    const done = autoSolve.done.toLocaleString("en");
+    if (game.solving) computer = `Solving, ${done} of ${total}`;
+    else if (autoSolve.done === autoSolve.total) computer = `Solved by the computer in ${total}`;
+    else computer = `Stopped after ${done} of ${total}`;
+  }
+  const text = notice || computer || {
     off: "",
     ready: time
       ? `${turns}. The clock resumes on your next turn.`
@@ -202,6 +267,7 @@ function formatTime(ms: number): string {
 function act(action: () => void): void {
   shineStart = -1;
   movesError.textContent = "";
+  cancelSolve();
   action();
   updateControls();
   updateStatus();
@@ -301,7 +367,9 @@ function moveGrab(g: Grab, x: number, y: number): void {
   if (!g.turning) {
     if (Math.hypot(dx, dy) < 6) return;
     startTurning(g, dx, dy);
+    cancelSolve();
     updateControls();
+    updateStatus();
   }
   const t = g.turning;
   if (!t) return;
@@ -437,6 +505,7 @@ sizeInput.addEventListener("keydown", (e) => {
 });
 
 el("scramble").addEventListener("click", () => act(() => game.scramble()));
+solveButton.addEventListener("click", requestSolve);
 undoButton.addEventListener("click", () => act(() => game.undo()));
 redoButton.addEventListener("click", () => act(() => game.redo()));
 rewindButton.addEventListener("click", () => act(() => game.rewind()));
