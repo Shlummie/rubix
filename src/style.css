@@ -1,0 +1,404 @@
+@font-face {
+  font-family: "Rubik";
+  src: url("./rubik.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: block;
+}
+
+/* Orchid is the one hue family missing from the cube, so every sticker stands off it. */
+:root {
+  --ground: #dbb9e3;
+  --ground-deep: #cba3d5;
+  --field: #ecd9f0;
+  --ink: #1d1022;
+  --ink-soft: #533a5b;
+  --error: #8a0f24;
+  --radius: 10px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 15px/1.45 "Rubik", sans-serif;
+  accent-color: var(--ink);
+  caret-color: var(--ink);
+  scrollbar-color: var(--ink-soft) transparent;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 348px minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.stage {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: move;
+  touch-action: none;
+}
+
+canvas.on-cube {
+  cursor: grab;
+}
+
+canvas.held {
+  cursor: grabbing;
+}
+
+.solve {
+  position: absolute;
+  top: 28px;
+  right: 32px;
+  text-align: right;
+  pointer-events: none;
+}
+
+#time {
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+#status {
+  margin-top: 8px;
+}
+
+.stage-foot {
+  position: absolute;
+  inset: auto 32px 24px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.stage-foot button {
+  flex: none;
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+.panel {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  padding: 28px 12px 24px 32px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+h1,
+h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.size > input[type="number"] {
+  width: 100%;
+  margin: 2px 0 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: 700 104px/1 "Rubik", sans-serif;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.size > input[type="number"]:hover {
+  background: var(--field);
+}
+
+#size-detail {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+input[type="range"] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin-top: 10px;
+  background: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ink);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border: 5px solid var(--ink);
+  border-radius: 7px;
+  background: #f6f4ef;
+}
+
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: 5px solid var(--ink);
+  border-radius: 7px;
+  background: #f6f4ef;
+}
+
+button {
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--ground-deep);
+  color: var(--ink);
+  font: 500 15px/1 "Rubik", sans-serif;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+button:hover {
+  background: #bd90c9;
+}
+
+button:active {
+  background: #b07fbd;
+}
+
+button:disabled {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ground-deep);
+  color: #6f5478;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--ink);
+  color: #f7ebfa;
+}
+
+button.primary:hover {
+  background: #3a2443;
+}
+
+button.primary:active {
+  background: #50345b;
+}
+
+button.quiet {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.actions .primary {
+  grid-column: 1 / -1;
+  height: 48px;
+  font-size: 17px;
+}
+
+.check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.pad {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pad button {
+  height: 44px;
+  padding: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.layers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.layers input,
+#moves {
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--field);
+  color: inherit;
+  font: 500 15px/1 "Rubik", sans-serif;
+}
+
+.layers input {
+  width: 58px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin-top: 12px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--field);
+  color: var(--ink);
+  font: 500 13px/1.3 "Rubik", sans-serif;
+}
+
+form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+#moves {
+  flex: 1;
+  min-width: 0;
+}
+
+#moves::placeholder {
+  color: #6b5073;
+  opacity: 1;
+}
+
+.error {
+  color: var(--error);
+}
+
+.error:not(:empty) {
+  margin-top: 8px;
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+#history {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 860px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 58dvh auto;
+    height: auto;
+  }
+
+  .stage {
+    grid-column: 1;
+  }
+
+  .panel {
+    grid-row: 2;
+    gap: 28px;
+    padding: 20px 20px 32px;
+    overflow: visible;
+  }
+
+  .solve {
+    top: 16px;
+    right: 20px;
+  }
+
+  #time {
+    font-size: 32px;
+  }
+
+  .stage-foot {
+    inset: auto 20px 8px 20px;
+    font-size: 14px;
+  }
+
+  .size > input[type="number"] {
+    font-size: 80px;
+  }
+}

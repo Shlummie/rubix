@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#dbb9e3" />
+    <title>Rubix</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d1022'/%3E%3Crect x='4' y='4' width='11' height='11' rx='2' fill='%23f6f4ef'/%3E%3Crect x='17' y='4' width='11' height='11' rx='2' fill='%2300a651'/%3E%3Crect x='4' y='17' width='11' height='11' rx='2' fill='%23c8102e'/%3E%3Crect x='17' y='17' width='11' height='11' rx='2' fill='%23ffd21f'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main>
+      <section class="stage" aria-label="Cube">
+        <canvas id="cube" role="img"></canvas>
+        <div class="solve">
+          <p id="time" hidden></p>
+          <p id="status" role="status"></p>
+        </div>
+        <div class="stage-foot">
+          <p id="hint">Drag a sticker to turn its layer. Drag the background to orbit. Scroll or pinch to zoom.</p>
+          <button id="home" class="quiet" type="button" hidden>Reset view</button>
+        </div>
+      </section>
+
+      <div class="panel">
+        <section class="size">
+          <h1><label for="size">Cube size</label></h1>
+          <input id="size" type="number" inputmode="numeric" min="2" max="1000" step="1" />
+          <p id="size-detail"></p>
+          <input id="size-slider" type="range" min="0" step="1" aria-label="Cube size presets" />
+        </section>
+
+        <section class="actions" aria-label="Play">
+          <button id="scramble" class="primary" type="button">Scramble</button>
+          <button id="undo" type="button">Undo</button>
+          <button id="redo" type="button">Redo</button>
+          <button id="rewind" type="button" title="Play every turn backwards to solved">Rewind</button>
+          <label class="check"><input id="animate" type="checkbox" checked /> Animate turns</label>
+        </section>
+
+        <section class="turn">
+          <h2>Turn a face</h2>
+          <div id="pad" class="pad"></div>
+          <div class="layers" id="layers" role="group" aria-label="Layers to turn, counted from the face">
+            <span>Layers</span>
+            <input id="from" type="number" inputmode="numeric" min="1" value="1" aria-label="First layer" />
+            <span>to</span>
+            <input id="to" type="number" inputmode="numeric" min="1" value="1" aria-label="Last layer" />
+            <span>from the face</span>
+          </div>
+          <p class="note">
+            Keys <kbd>U</kbd> <kbd>D</kbd> <kbd>L</kbd> <kbd>R</kbd> <kbd>F</kbd> <kbd>B</kbd>, with
+            <kbd>Shift</kbd> to reverse. <kbd>[</kbd> <kbd>]</kbd> step the layers, arrows orbit.
+          </p>
+        </section>
+
+        <section class="notation">
+          <h2><label for="moves">Play moves</label></h2>
+          <form id="moves-form">
+            <input id="moves" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="R U R' U' 2F" aria-describedby="moves-error" />
+            <button type="submit">Play</button>
+          </form>
+          <p id="moves-error" class="error" role="alert"></p>
+        </section>
+
+        <section class="history">
+          <div class="history-head">
+            <h2>History</h2>
+            <button id="copy" class="quiet" type="button">Copy all</button>
+          </div>
+          <p id="history"></p>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
